@@ -4,6 +4,7 @@ import os
 
 
 def _regression_slope(values):
+    """Log-linear regression slope of log(1+x) over the given values."""
     n = len(values)
     if n < 4:
         return 0.3
@@ -11,7 +12,7 @@ def _regression_slope(values):
     ys = [math.log1p(v) for v in values]
     mean_x = sum(xs) / n
     mean_y = sum(ys) / n
-    numerator = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+    numerator = sum((xs[i] - mean_x) * (ys[i] - mean_y) for i in range(n))
     denominator = sum((x - mean_x) ** 2 for x in xs)
     if denominator == 0:
         return 0.0
@@ -21,14 +22,13 @@ def _regression_slope(values):
 def compute_forecast(snapshot):
     games = snapshot["games"]
 
-    first_totals = [sum(game["daily_visits"][i] for game in games) for i in range(3)]
-    last_totals = [sum(game["daily_visits"][i] for game in games) for i in range(11, 14)]
-    first_mean = sum(first_totals) / 3.0
-    last_mean = sum(last_totals) / 3.0
-    if first_mean == 0:
-        drift = float("inf") if last_mean > 0 else 1.0
+    # Platform drift: mean(last 3 daily sums) / mean(first 3 daily sums).
+    total_first = sum(sum(game["daily_visits"][:3]) for game in games)
+    total_last = sum(sum(game["daily_visits"][-3:]) for game in games)
+    if total_first == 0:
+        drift = float("inf") if total_last > 0 else 1.0
     else:
-        drift = last_mean / first_mean
+        drift = total_last / total_first
 
     if drift < 1.09:
         return []
@@ -41,9 +41,10 @@ def compute_forecast(snapshot):
 
         daily = game["daily_visits"]
         last3 = sum(daily[-3:]) / 3.0
-        r7 = sum(daily[-7:]) / 7.0
+        recent = daily[-7:]
+        r7 = (sum(recent) / len(recent)) if recent else 0.0
 
-        tail = [v for v in daily[-10:] if v > 0]
+        tail = [value for value in daily[-10:] if value > 0]
         if len(tail) < 4:
             slope = 0.3
         else:
@@ -57,7 +58,6 @@ def compute_forecast(snapshot):
         favorites = game["favorites"]
         fav_r = favorites / visits if visits else 0.0
         sess = game["avg_session_min"]
-        days_alive = sum(1 for v in daily if v != 0)
 
         base = 0.6 * last3 + 0.4 * r7
         lam = max(-0.03, min(0.06, 0.7 * (math.exp(slope) - 1)))
@@ -89,23 +89,20 @@ def compute_forecast(snapshot):
 
 def main():
     os.makedirs("/output", exist_ok=True)
-    input_dir = "/input"
-    if not os.path.isdir(input_dir):
-        return
-    for filename in sorted(os.listdir(input_dir)):
+    for filename in sorted(os.listdir("/input")):
         if not filename.endswith(".in"):
             continue
         cid = filename[:-3]
-        with open(os.path.join(input_dir, filename), "r", encoding="utf-8") as f:
-            line = f.readline().strip()
+        with open(os.path.join("/input", filename), "r", encoding="utf-8") as handle:
+            line = handle.readline().strip()
         if not line:
             continue
         snapshot = json.loads(line)
         result = compute_forecast(snapshot)
-        with open(os.path.join("/output", cid + ".out"), "w", encoding="utf-8") as f:
-            json.dump(result, f)
+        with open(os.path.join("/output", cid + ".out"), "w", encoding="utf-8") as handle:
+            json.dump(result, handle)
+    print("DONE_UVR1")
 
 
 if __name__ == "__main__":
     main()
-    print("DONE_UVR1")
