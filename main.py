@@ -3,7 +3,7 @@ import math
 import os
 
 
-def _regression_slope(values):
+def _slope_of(values):
     """Log-linear regression slope of log(1+x) over the given values."""
     n = len(values)
     if n < 4:
@@ -48,7 +48,7 @@ def compute_forecast(snapshot):
         if len(tail) < 4:
             slope = 0.3
         else:
-            slope = _regression_slope(tail)
+            slope = _slope_of(tail)
 
         if last3 != 0:
             fade = max(daily) / last3
@@ -59,6 +59,9 @@ def compute_forecast(snapshot):
         fav_r = favorites / visits if visits else 0.0
         sess = game["avg_session_min"]
 
+        days_alive = sum(1 for value in daily if value > 0)
+        live_window = min(len(daily), game.get("days_since_release", len(daily)))
+
         base = 0.6 * last3 + 0.4 * r7
         lam = max(-0.03, min(0.06, 0.7 * (math.exp(slope) - 1)))
         projected = visits + sum(base * math.exp(lam * t) for t in range(1, 31))
@@ -67,6 +70,9 @@ def compute_forecast(snapshot):
             projected *= max(0.4, 1.0 / math.sqrt(fade))
 
         projected *= 1.0 + 0.6 * min(3.0 * fav_r, 1.0) + 0.3 * min(sess / 30.0, 1.0)
+
+        if days_alive <= 6 and live_window <= 8:
+            projected *= 1.3
 
         if drift < 1.4:
             projected *= max(0.8, min(1.5, drift))
@@ -78,7 +84,7 @@ def compute_forecast(snapshot):
     scored.sort(key=lambda item: item[1], reverse=True)
 
     if drift < 1.28:
-        k = 3
+        k = 4
     elif drift < 1.50:
         k = 5
     else:
